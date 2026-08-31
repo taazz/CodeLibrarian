@@ -1,0 +1,6 @@
+/Librarian/lib
+/Librarian/bin
+/Librarian/backup
+Librarian/CodeLibrarian.lps
+*.lps
+/Components/backup

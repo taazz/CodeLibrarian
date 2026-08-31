@@ -165,6 +165,7 @@ type
     procedure actSnippetSaveExecute   (Sender :TObject);
     procedure actSnippetSaveUpdate    (Sender :TObject);
     procedure FormClose               (Sender :TObject; var CloseAction : TCloseAction);
+    procedure FormShow                (Sender: TObject);
     procedure pmnuTreePopup           (Sender :TObject);
     procedure snEditorExit            (Sender :TObject);
     procedure Splitter1Moved          (Sender :TObject);
@@ -186,7 +187,9 @@ type
     FDefaultHighlighter :TSynCustomHighlighter;// always set to shlPascal user selectable in the future.
     FAutoExpandNodes    :Boolean;
     FAutoExpandAll      :Boolean;
+    FActivated          :Boolean;
 
+    procedure DoStartupLoad    (Data: PtrInt);
     function GetHighLighter    (aFileName          :string)               :TSynCustomHighlighter;overload;
     function GetHighLighter    (aNode              :TTreeNode)            :TSynCustomHighlighter;overload;
     function HighLighterTitle  (const aHighLighter :TSynCustomHighlighter):string;
@@ -232,12 +235,12 @@ var
 
 implementation
 uses
-  strutils, variants, uOptions, IniFiles, uEvsSynhighlightersql, StrConst
+  strutils, variants, uOptions, IniFiles, uEvsSynhighlightersql
   , SynHighlighterDOT, SynHighlighterInno, SynHighlighterCobol, SynHighlighterEiffel
   , SynHighlighterFortran, SynHighlighterRuby, SynHighlighterIDL, SynHighlighterHaskell
   , SynHighlighterFoxpro, SynHighlighterProlog, SynHighlighterLua
   //, SynHighlighterM3
-  , SynHighlighterTclTk
+  , SynHighlighterTclTk, LazFileUtils
   ;
 {$R *.lfm}
 
@@ -692,6 +695,34 @@ begin
   if snEditor.Modified then SaveData(tvData.Selected);
 end;
 
+procedure TSnippetsMainFrm.FormShow(Sender: TObject);
+begin
+  if FActivated then
+    Exit;
+
+  FActivated := True;
+
+  if FAutoLoadLast and (FLastLibrary <> '') then
+    OpenLibrary(FLastLibrary);
+end;
+
+procedure TSnippetsMainFrm.DoStartupLoad(Data: PtrInt);
+begin
+  try
+
+  except
+    on E: Exception do
+    begin
+      // log/show warning, but keep application alive
+      MessageDlg(
+        'Unable to automatically open the last library.' + LineEnding +
+        'You can open it manually from File > Open.' + LineEnding + LineEnding +
+        E.Message,
+        mtWarning, [mbOK], 0);
+    end;
+  end;
+end;
+
 procedure TSnippetsMainFrm.pmnuTreePopup(Sender : TObject);
 begin
   CheckMenu(GetHighLighter(tvData.Selected));
@@ -726,16 +757,16 @@ begin
     snEditor.Lines.Clear;
     snEditor.Enabled := False;
   end;
+  snEditor.Modified:=False;
   snEditor.Highlighter := GetHighLighter(vFile);
-  CheckMenu(snEditor.Highlighter);
-  StatusBar1.Panels[0].Text := HighLighterTitle(snEditor.Highlighter);
+  CheckMenu(TSynCustomHighlighter(snEditor.Highlighter));
+  StatusBar1.Panels[0].Text := HighLighterTitle(TSynCustomHighlighter(snEditor.Highlighter));
 end;
 
 procedure TSnippetsMainFrm.tvDataChanging(Sender : TObject; Node : TTreeNode; var AllowChange : Boolean);
 begin
-  if snEditor.Modified then begin
-    SaveData(Node);
-  end;
+  if snEditor.Modified and Assigned(tvData.Selected) then
+    SaveData(tvData.Selected);
 end;
 
 procedure TSnippetsMainFrm.tvDataCompare(Sender : TObject; Node1, Node2 : TTreeNode; var Compare : Integer);
@@ -933,7 +964,7 @@ begin
   FCodeLib := CreateStorage;
   FCodeLib.Initialize(aName, fmOpenReadWrite or fmShareExclusive);
   LoadCodeLib;
-  if not FCodeLib.FileExists('/.Settings') then FCodeLib.CreateFolder('/.Settings');
+  //if not FCodeLib.FileExists('/.Settings') then FCodeLib.CreateFolder('/.Settings');
   FLastLibrary := aName;
   if FAutoExpandNodes then ExpandTreeNodes(FAutoExpandAll);
   StatusBar1.Panels[1].Text := aName;
@@ -1256,7 +1287,7 @@ begin
   tvData.PopupMenu    := pmnuTree;
   FDefaultHighlighter := shlPascal;
   LoadSettings;
-  if FAutoLoadLast and (FLastLibrary <> '') then OpenLibrary(FLastLibrary);
+  FActivated := False;
   snEditor.Lines.Clear;
 end;
 
@@ -1617,16 +1648,16 @@ var
     end;
   end;
 
-  procedure CopyAttributes(aFrom, aTo:String); //attributes are used to keep info like language and in the future, Supported OS, Required Library, etc.
-  var
-    vAttrCntr:Integer;
-    vAttrNames:TStringList;
-  begin
-    vFromLib.GetFileInfo(aFrom).AttributeNames(vAttrNames);
-    for vAttrCntr := 0 to vAttrNames.Count -1 do begin
-      vToLib.GetFileInfo(aTo).SetAttribute(vAttrNames.Strings[vAttrCntr],vFromLib.GetFileInfo(aFrom).GetAttribute(vAttrNames.Strings[vAttrCntr]));
-    end;
-  end;
+  //procedure CopyAttributes(aFrom, aTo:String); //attributes are used to keep info like language and in the future, Supported OS, Required Library, etc.
+  //var
+  //  vAttrCntr:Integer;
+  //  vAttrNames:TStringList;
+  //begin
+  //  vFromLib.GetFileInfo(aFrom).AttributeNames(vAttrNames);
+  //  for vAttrCntr := 0 to vAttrNames.Count -1 do begin
+  //    vToLib.GetFileInfo(aTo).SetAttribute(vAttrNames.Strings[vAttrCntr],vFromLib.GetFileInfo(aFrom).GetAttribute(vAttrNames.Strings[vAttrCntr]));
+  //  end;
+  //end;
 
   procedure ImportFolder(aSourceFolder, aDestFolder:string);
   var
@@ -1640,15 +1671,12 @@ var
     try
       aSourceFolder := InclPathDel(aSourceFolder);
       vFromLib.FolderNames(aSourceFolder, vFolders);
-      for vCnt := 0 to vFolders.Count -1 do begin
+      for vCnt := 0 to vFolders.Count - 1 do
+      begin
         vNewFolder := InclPathDel(aDestFolder) + vFolders[vCnt];
         vToLib.CreateFolder(vNewFolder);
-<<<<<<< HEAD
-        CopyAttributes(vNewFolder, InclPathDel(aSourceFolder) + vFolders[vCnt]);
-=======
-        CopyAttributes(vNewFolder, vNewFolder);
->>>>>>> 747aae165a283c89228d908bb5cbe9c7cd942bda
-        ImportFolder(aSourceFolder + vFolders[vCnt] +cDelim, vNewFolder);
+        CopyAttributes(InclPathDel(aSourceFolder) + vFolders[vCnt],vNewFolder);
+        ImportFolder(InclPathDel(aSourceFolder) + vFolders[vCnt],vNewFolder);
       end;
       vFromLib.FileNames(aSourceFolder, vFiles);
       aDestFolder := InclPathDel(aDestFolder);
@@ -1676,11 +1704,7 @@ begin
     vFromLib := CreateStorage;
     vFromLib.Initialize(aFileName, fmOpenReadWrite or fmShareExclusive);
     vToLib := FCodeLib;
-<<<<<<< HEAD
     if vToLib.FolderExists(aRootFolder) then //need to change this bhavior the root folder will act only as a host it makes no sense to have a non existing host.
-=======
-    if vToLib.FolderExists(aRootFolder) then
->>>>>>> 747aae165a283c89228d908bb5cbe9c7cd942bda
       raise Exception.CreateFmt('Folder %S already exists in the library',[aRootFolder]);
     ImportFolder('/', aRootFolder);
     LoadCodeLib;
